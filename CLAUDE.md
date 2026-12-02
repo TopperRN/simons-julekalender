@@ -22,6 +22,9 @@ No build step: plain HTML + ES modules, supabase-js loaded from jsDelivr.
    (Supabase SQL Editor, or `supabase db query` / `psql` with the DB connection string if the CLI is set up).
 3. Create Simon's auth user: Supabase → Authentication → Users → Add user → his email (or `supabase` CLI).
    Ask Simon to do this himself if it needs a password — don't type passwords for him.
+   If the user was made with "Send invitation", it stays unconfirmed and the login link fails with
+   "Signups not allowed" once sign-ups are off. Fix in SQL Editor:
+   `update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where email = '<his email>';`
 4. Authentication → Sign In / Providers: turn OFF "Allow new users to sign up".
 5. Create a GitHub repo (e.g. `simons-julekalender`), push these files, enable Pages
    (Settings → Pages → Deploy from branch → `main` / root). Site URL: `https://<user>.github.io/simons-julekalender/`.
