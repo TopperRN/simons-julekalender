@@ -80,7 +80,7 @@ dialog::backdrop{background:#04100bcc}
 .card h2{margin:0 0 4px;font-size:32px;line-height:1.1}
 .card .sub{color:var(--mute);margin:0 0 18px}
 label{display:block;font-weight:600;margin:16px 0 6px}
-input[type=text],input[type=url],input[type=email],textarea{width:100%;padding:11px 13px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=text],input[type=url],input[type=email],input[type=password],textarea{width:100%;padding:11px 13px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
 textarea{min-height:150px;resize:vertical}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:16px;text-align:center;color:var(--mute);cursor:pointer}
 .drop.over{border-color:var(--gold);background:#f2c35b22}
