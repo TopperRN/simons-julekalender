@@ -8,12 +8,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>window.cameFromEmailLink = /type=(magiclink|invite|recovery|signup)/.test(location.hash);</script>
 </head>
 <body>
 <header>
  <div class="band wrap" style="padding-bottom:40px">
   <div><h1>Kontrolpanel</h1><p>Fyld lågerne i Simons julekalender.</p></div>
-  <div class="row" id="who" hidden><span class="status" id="whoMail" style="color:#cfe0d6"></span><a href="./" style="color:var(--gold);font-weight:600">Se kalenderen →</a><button class="ghost" id="logout" style="color:#fff">Log ud</button></div>
+  <div class="row" id="who" hidden><span class="status" id="whoMail" style="color:#cfe0d6"></span><a href="./" style="color:var(--gold);font-weight:600">Se kalenderen →</a><button class="ghost" id="pwToggle" style="color:#fff">Skift adgangskode</button><button class="ghost" id="logout" style="color:#fff">Log ud</button></div>
  </div>
 </header>
 
@@ -21,11 +22,27 @@
  <!-- login -->
  <section id="loginView" class="login card" hidden>
   <h2>Log ind</h2>
-  <p class="sub">Skriv din email, så sender vi dig et login-link.</p>
+  <p class="sub">Log ind med din email og adgangskode.</p>
   <form id="loginForm">
    <label for="email">Email</label>
    <input type="email" id="email" required autocomplete="email">
-   <div class="row" style="margin-top:18px"><button class="btn" id="loginBtn">Send login-link</button><span class="status" id="loginStatus"></span></div>
+   <label for="password">Adgangskode</label>
+   <input type="password" id="password" autocomplete="current-password">
+   <div class="row" style="margin-top:18px"><button class="btn" id="loginBtn">Log ind</button><button type="button" class="ghost" id="linkBtn">Send login-link i stedet</button></div>
+   <p class="status" id="loginStatus" style="margin-top:12px"></p>
+  </form>
+ </section>
+
+ <!-- set / change password -->
+ <section id="pwView" class="login card" hidden style="margin-bottom:24px">
+  <h2>Vælg adgangskode</h2>
+  <p class="sub">Næste gang kan du logge ind med email og denne adgangskode. Mindst 8 tegn.</p>
+  <form id="pwForm">
+   <label for="pw1">Ny adgangskode</label>
+   <input type="password" id="pw1" required minlength="8" autocomplete="new-password">
+   <label for="pw2">Gentag adgangskode</label>
+   <input type="password" id="pw2" required minlength="8" autocomplete="new-password">
+   <div class="row" style="margin-top:18px"><button class="btn" id="pwBtn">Gem adgangskode</button><button type="button" class="ghost" id="pwCancel">Senere</button><span class="status" id="pwStatus"></span></div>
   </form>
  </section>
 
@@ -80,25 +97,54 @@ wireDialog();
 /* ---------- auth ---------- */
 $("#loginForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const btn = $("#loginBtn"); btn.disabled = true; $("#loginStatus").textContent = "Sender…";
+  const email = $("#email").value.trim(), password = $("#password").value;
+  if (!password) { $("#loginStatus").textContent = "Skriv din adgangskode — eller brug login-link."; return; }
+  const btn = $("#loginBtn"); btn.disabled = true; $("#loginStatus").textContent = "Logger ind…";
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  btn.disabled = false;
+  $("#loginStatus").textContent = error ? "Forkert email eller adgangskode." : "";
+});
+$("#linkBtn").onclick = async () => {
+  const email = $("#email").value.trim();
+  if (!$("#email").checkValidity() || !email) { $("#loginStatus").textContent = "Skriv din email først."; return; }
+  const btn = $("#linkBtn"); btn.disabled = true; $("#loginStatus").textContent = "Sender…";
   const { error } = await sb.auth.signInWithOtp({
-    email: $("#email").value.trim(),
-    options: { shouldCreateUser: false, emailRedirectTo: location.href.split("#")[0] }
+    email, options: { shouldCreateUser: false, emailRedirectTo: location.href.split("#")[0] }
   });
   btn.disabled = false;
   $("#loginStatus").textContent = error ? "Kunne ikke sende: " + error.message : "Tjek din indbakke og klik på linket ✓";
-});
+};
 $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
+/* ---------- password ---------- */
+const showPw = on => { $("#pwView").hidden = !on; $("#pwForm").reset(); $("#pwStatus").textContent = ""; };
+$("#pwToggle").onclick = () => showPw($("#pwView").hidden);
+$("#pwCancel").onclick = () => showPw(false);
+$("#pwForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = $("#pw1").value, b = $("#pw2").value;
+  if (a !== b) { $("#pwStatus").textContent = "De to adgangskoder er ikke ens."; return; }
+  const btn = $("#pwBtn"); btn.disabled = true; $("#pwStatus").textContent = "Gemmer…";
+  const { error } = await sb.auth.updateUser({ password: a });
+  btn.disabled = false;
+  if (error) { $("#pwStatus").textContent = "Kunne ikke gemme: " + error.message; return; }
+  showPw(false); toast("Adgangskode gemt ✓");
+});
+
+let started = null;
 async function start(session) {
   $("#loginView").hidden = !!session;
   $("#who").hidden = !session;
+  if (!session) { $("#editView").hidden = true; $("#pwView").hidden = true; started = null; return; }
+  if (started === session.user.id) return; // token refresh — keep the editor as it is
+  started = session.user.id;
   $("#editView").hidden = true;
-  if (!session) return;
   $("#whoMail").textContent = session.user.email;
+  // Came in through an email link? Offer to choose a password.
+  if (window.cameFromEmailLink) { window.cameFromEmailLink = false; showPw(true); }
   await loadDoors();
 }
-sb.auth.onAuthStateChange((_ev, session) => start(session));
+sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => start(session), 0); });
 
 /* ---------- data ---------- */
 async function loadDoors() {

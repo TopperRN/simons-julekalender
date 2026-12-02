@@ -3,7 +3,7 @@
 A static advent calendar (Danish "julekalender") with a Supabase backend, hosted on GitHub Pages.
 
 - `index.html` — public page for friends. No login. Shows 24 doors; a door unlocks on its date in December (Europe/Copenhagen).
-- `admin.html` — Simon's dashboard. Magic-link login (Supabase Auth, `shouldCreateUser: false`). Edit title, text, picture and link per door.
+- `admin.html` — Simon's dashboard. Email + password login (Simon sets his own password via "Skift adgangskode" after a first magic-link login); magic link kept as fallback (`shouldCreateUser: false`). Edit title, text, picture and link per door.
 - `common.js` — Supabase client, date helpers, door dialog. `config.js` — Supabase URL + anon key.
 - `style.css` — shared styles. `supabase/setup.sql` — table, RLS, storage bucket and policies.
 
