@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simons julekalender</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <div class="band wrap">
+  <div>
+   <h1>Simons julekalender</h1>
+   <p>En ny låge hver dag frem til juleaften. Tryk på dagens låge for at åbne den.</p>
+  </div>
+  <div class="count" id="count">–<small>dage til juleaften</small></div>
+ </div>
+ <svg viewBox="0 0 1200 110" preserveAspectRatio="none" aria-hidden="true">
+  <defs><g id="tree"><path d="M0 0 L-16 30 H-7 L-20 56 H20 L7 30 H16Z" fill="#1f5a3f"/></g></defs>
+  <path d="M0 70 Q200 40 420 66 T820 58 T1200 62 V110 H0Z" fill="#1b4d36"/>
+  <g fill="#2a1a14"><rect x="140" y="40" width="70" height="44"/><path d="M130 42 L175 12 L220 42Z" fill="#7c0f1f"/><rect x="900" y="30" width="90" height="52"/><path d="M888 32 L945 2 L1002 32Z" fill="#7c0f1f"/></g>
+  <g fill="#f2c35b"><rect x="158" y="52" width="14" height="14"/><rect x="185" y="52" width="14" height="14"/><rect x="918" y="44" width="16" height="16"/><rect x="956" y="44" width="16" height="16"/></g>
+  <use href="#tree" x="80" y="30"/><use href="#tree" x="300" y="28"/><use href="#tree" x="560" y="34"/><use href="#tree" x="720" y="26"/><use href="#tree" x="1080" y="30"/>
+  <path d="M0 88 Q300 70 600 86 T1200 82 V110 H0Z" fill="var(--bg)"/>
+ </svg>
+</header>
+
+<main class="band boardband">
+ <div class="wrap">
+  <div class="board"><div class="grid" id="grid"></div></div>
+  <p class="note" id="calNote">Henter kalenderen…</p>
+ </div>
+</main>
+
+<dialog id="dlg">
+ <div class="mhead"><h2 id="dTitle"></h2><button class="x" id="dClose" aria-label="Luk">×</button></div>
+ <div class="mbody" id="dBody"></div>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script type="module">
+import { sb, $, today, openUpTo, imageUrl, toast, showDoor, wireDialog } from "./common.js";
+
+const ORDER = [7,15,24,3,11,19,1,22,9,14,5,18,12,2,20,8,16,23,4,13,10,21,6,17];
+const SPAN = {24:"big", 1:"w2", 12:"w2 m1", 18:"w2 m1"};
+let doors = {};
+
+const seen = () => { try { return new Set(JSON.parse(localStorage.getItem("jk-seen") || "[]")); } catch { return new Set(); } };
+const markSeen = n => { try { const s = seen(); s.add(n); localStorage.setItem("jk-seen", JSON.stringify([...s])); } catch {} };
+
+function countdown() {
+  const t = today(), c = $("#count");
+  let days;
+  if (t.m === 12) days = t.d > 24 ? -1 : 24 - t.d;
+  else if (t.m === 1) days = -1;
+  else days = Math.round((Date.UTC(t.y, 11, 24) - Date.UTC(t.y, t.m - 1, t.d)) / 864e5);
+  c.firstChild.textContent = days > 0 ? days : days === 0 ? "I dag!" : "God jul";
+  c.querySelector("small").textContent = days > 1 ? "dage til juleaften" : days === 1 ? "dag til juleaften" : days === 0 ? "Glædelig jul ✦" : "Tak for i år";
+}
+
+function fillInside(slot, n) {
+  const ins = slot.querySelector(".inside"), u = imageUrl(doors[n]?.image_path);
+  ins.style.backgroundImage = u ? `url("${u.replace(/"/g, "%22")}")` : "";
+  ins.textContent = u ? "" : "✦";
+}
+
+function renderGrid() {
+  const up = openUpTo(), s = seen();
+  $("#grid").innerHTML = ORDER.map(n =>
+    `<div class="slot ${SPAN[n] || ""}" data-n="${n}"><div class="inside"></div>` +
+    `<button class="door${n <= up ? "" : " locked"}${n === up && up < 24 ? " today" : ""}" aria-label="Låge ${n}"><span class="num">${n}</span></button></div>`
+  ).join("");
+  for (const slot of document.querySelectorAll(".slot")) {
+    const n = +slot.dataset.n;
+    fillInside(slot, n);
+    if (n <= up && s.has(n)) slot.classList.add("open");
+  }
+}
+
+$("#grid").addEventListener("click", e => {
+  const slot = e.target.closest(".slot"); if (!slot) return;
+  const n = +slot.dataset.n, door = slot.querySelector(".door");
+  if (n > openUpTo()) {
+    door.classList.remove("shake"); void door.offsetWidth; door.classList.add("shake");
+    const t = today(), left = t.m === 12 ? n - t.d : null;
+    toast(left > 0 ? `Låge ${n} åbner ${n}. december — om ${left} ${left === 1 ? "dag" : "dage"}` : `Låge ${n} åbner ${n}. december`);
+    return;
+  }
+  const wasOpen = slot.classList.contains("open");
+  slot.classList.add("open"); markSeen(n);
+  setTimeout(() => showDoor(n, doors[n]), wasOpen ? 0 : 550);
+});
+wireDialog();
+
+// snow
+const hdr = document.querySelector("header");
+for (let i = 0; i < 28; i++) {
+  const f = document.createElement("span"), s = 2 + Math.random() * 5;
+  f.className = "flake"; f.style.left = Math.random() * 100 + "%"; f.style.width = f.style.height = s + "px";
+  f.style.animationDuration = 6 + Math.random() * 8 + "s"; f.style.animationDelay = -Math.random() * 12 + "s";
+  hdr.append(f);
+}
+
+async function load() {
+  // The database only returns doors whose date has arrived — see supabase/setup.sql.
+  const { data, error } = await sb.from("doors").select("day,title,body,image_path,link");
+  const note = $("#calNote");
+  if (error) { note.textContent = "Kunne ikke hente kalenderen lige nu — prøv igen om lidt."; return; }
+  doors = Object.fromEntries((data || []).map(r => [r.day, r]));
+  for (const slot of document.querySelectorAll(".slot")) fillInside(slot, +slot.dataset.n);
+  const up = openUpTo();
+  note.textContent = up === 0 ? "Kalenderen åbner 1. december." : up >= 24 ? "Alle låger er åbne — glædelig jul!" : `${up} af 24 låger kan åbnes i dag.`;
+}
+
+countdown(); renderGrid(); load();
+// If the page stays open past midnight, unlock the new door.
+let lastUp = openUpTo();
+setInterval(() => { if (openUpTo() !== lastUp) { lastUp = openUpTo(); countdown(); renderGrid(); load(); } }, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kontrolpanel · Simons julekalender</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <div class="band wrap" style="padding-bottom:40px">
+  <div><h1>Kontrolpanel</h1><p>Fyld lågerne i Simons julekalender.</p></div>
+  <div class="row" id="who" hidden><span class="status" id="whoMail" style="color:#cfe0d6"></span><a href="./" style="color:var(--gold);font-weight:600">Se kalenderen →</a><button class="ghost" id="logout" style="color:#fff">Log ud</button></div>
+ </div>
+</header>
+
+<main class="band">
+ <!-- login -->
+ <section id="loginView" class="login card" hidden>
+  <h2>Log ind</h2>
+  <p class="sub">Skriv din email, så sender vi dig et login-link.</p>
+  <form id="loginForm">
+   <label for="email">Email</label>
+   <input type="email" id="email" required autocomplete="email">
+   <div class="row" style="margin-top:18px"><button class="btn" id="loginBtn">Send login-link</button><span class="status" id="loginStatus"></span></div>
+  </form>
+ </section>
+
+ <!-- editor -->
+ <section id="editView" class="wrap" hidden>
+  <div class="panes">
+   <div>
+    <div class="chips" id="chips"></div>
+    <p class="legend">Grønne låger har indhold. Dine venner kan kun åbne en låge på eller efter dens dato — databasen giver den ikke ud før.</p>
+   </div>
+   <form class="card" id="ed">
+    <h2 id="edTitle">Låge 1</h2>
+    <p class="sub" id="edSub">Åbner 1. december</p>
+    <label for="fTitle">Overskrift</label>
+    <input type="text" id="fTitle" maxlength="120" placeholder="Fx God morgen, nisser!">
+    <label for="fText">Tekst</label>
+    <textarea id="fText" maxlength="5000" placeholder="Skriv en hilsen, en vittighed, en gåde…"></textarea>
+    <label>Billede</label>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Vælg billede">
+     <div id="dropPrev"></div>
+     <span id="dropTxt">Træk et billede herind eller klik for at vælge</span>
+     <input type="file" id="fFile" accept="image/*" hidden>
+    </div>
+    <div class="row" style="margin-top:8px"><button type="button" class="ghost" id="rmImg" hidden>Fjern billede</button></div>
+    <label for="fLink">Link (valgfrit)</label>
+    <input type="url" id="fLink" placeholder="https://…">
+    <div class="row" style="margin-top:20px">
+     <button type="submit" class="btn" id="save">Gem låge</button>
+     <button type="button" class="ghost" id="preview">Forhåndsvis</button>
+     <button type="button" class="danger" id="clear">Tøm låge</button>
+     <span class="status" id="status"></span>
+    </div>
+   </form>
+  </div>
+ </section>
+ <p class="status wrap" id="denied" hidden></p>
+</main>
+
+<dialog id="dlg">
+ <div class="mhead"><h2 id="dTitle"></h2><button class="x" id="dClose" aria-label="Luk">×</button></div>
+ <div class="mbody" id="dBody"></div>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script type="module">
+import { sb, $, imageUrl, toast, showDoor, wireDialog } from "./common.js";
+import { BUCKET } from "./config.js";
+
+let doors = {}, sel = 1, pendingImg = null;
+wireDialog();
+
+/* ---------- auth ---------- */
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = $("#loginBtn"); btn.disabled = true; $("#loginStatus").textContent = "Sender…";
+  const { error } = await sb.auth.signInWithOtp({
+    email: $("#email").value.trim(),
+    options: { shouldCreateUser: false, emailRedirectTo: location.href.split("#")[0] }
+  });
+  btn.disabled = false;
+  $("#loginStatus").textContent = error ? "Kunne ikke sende: " + error.message : "Tjek din indbakke og klik på linket ✓";
+});
+$("#logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+async function start(session) {
+  $("#loginView").hidden = !!session;
+  $("#who").hidden = !session;
+  $("#editView").hidden = true;
+  if (!session) return;
+  $("#whoMail").textContent = session.user.email;
+  await loadDoors();
+}
+sb.auth.onAuthStateChange((_ev, session) => start(session));
+
+/* ---------- data ---------- */
+async function loadDoors() {
+  const { data, error } = await sb.from("doors").select("*");
+  if (error) { $("#denied").hidden = false; $("#denied").textContent = "Kunne ikke hente lågerne: " + error.message; return; }
+  doors = Object.fromEntries((data || []).map(r => [r.day, r]));
+  $("#editView").hidden = false;
+  renderChips(); loadEditor();
+}
+
+function renderChips() {
+  $("#chips").innerHTML = Array.from({ length: 24 }, (_, i) => {
+    const n = i + 1, d = doors[n], has = d && (d.title || d.body || d.image_path);
+    return `<button type="button" class="chip${has ? " has" : ""}${n === sel ? " sel" : ""}" data-n="${n}" aria-label="Låge ${n}${has ? ", har indhold" : ""}">${n}</button>`;
+  }).join("");
+}
+$("#chips").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return; sel = +c.dataset.n; loadEditor(); renderChips(); });
+
+function loadEditor() {
+  const d = doors[sel] || {};
+  $("#edTitle").textContent = `Låge ${sel}`;
+  $("#edSub").textContent = `Åbner for dine venner ${sel}. december`;
+  $("#fTitle").value = d.title || ""; $("#fText").value = d.body || ""; $("#fLink").value = d.link || "";
+  pendingImg = d.image_path || null; showImg(); $("#status").textContent = "";
+}
+function showImg() {
+  const u = imageUrl(pendingImg), p = $("#dropPrev"); p.replaceChildren();
+  if (u) { const i = document.createElement("img"); i.src = u; i.alt = ""; p.append(i); }
+  $("#dropTxt").textContent = u ? "Klik for at skifte billede" : "Træk et billede herind eller klik for at vælge";
+  $("#rmImg").hidden = !u;
+}
+
+async function upload(file) {
+  if (!file || !file.type.startsWith("image/")) { toast("Det skal være et billede"); return; }
+  if (file.size > 10 * 1024 * 1024) { toast("Billedet er for stort (max 10 MB)"); return; }
+  $("#status").textContent = "Uploader billede…";
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
+  const path = `${crypto.randomUUID()}.${ext}`; // random name, so nobody can guess it early
+  const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "31536000" });
+  if (error) { $("#status").textContent = "Upload fejlede: " + error.message; return; }
+  pendingImg = path; showImg(); $("#status").textContent = "Billede klar — husk at gemme";
+}
+const drop = $("#drop");
+drop.onclick = () => $("#fFile").click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#fFile").click(); } };
+$("#fFile").onchange = e => { upload(e.target.files[0]); e.target.value = ""; };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); };
+$("#rmImg").onclick = () => { pendingImg = null; showImg(); $("#status").textContent = "Billede fjernet — husk at gemme"; };
+
+function formRow() {
+  const link = $("#fLink").value.trim();
+  return { day: sel, title: $("#fTitle").value.trim(), body: $("#fText").value.trim(),
+           image_path: pendingImg || null, link: /^https:\/\//.test(link) ? link : null };
+}
+
+$("#ed").addEventListener("submit", async e => {
+  e.preventDefault();
+  const link = $("#fLink").value.trim();
+  if (link && !/^https:\/\//.test(link)) { $("#status").textContent = "Linket skal starte med https://"; return; }
+  const btn = $("#save"); btn.disabled = true; $("#status").textContent = "Gemmer…";
+  const old = doors[sel]?.image_path, row = formRow();
+  const { data, error } = await sb.from("doors").upsert(row).select().single();
+  btn.disabled = false;
+  if (error) { $("#status").textContent = "Kunne ikke gemme: " + error.message; return; }
+  if (old && old !== row.image_path) await sb.storage.from(BUCKET).remove([old]);
+  doors[sel] = data; renderChips(); $("#status").textContent = `Låge ${sel} gemt ✓`;
+});
+
+$("#clear").onclick = async () => {
+  const b = $("#clear");
+  if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Sikker? Klik igen"; setTimeout(() => { b.dataset.sure = ""; b.textContent = "Tøm låge"; }, 3000); return; }
+  b.dataset.sure = ""; b.textContent = "Tøm låge";
+  const old = doors[sel]?.image_path;
+  const { error } = await sb.from("doors").delete().eq("day", sel);
+  if (error) { $("#status").textContent = "Kunne ikke tømme: " + error.message; return; }
+  if (old) await sb.storage.from(BUCKET).remove([old]);
+  delete doors[sel]; loadEditor(); renderChips(); $("#status").textContent = `Låge ${sel} tømt`;
+};
+$("#preview").onclick = () => showDoor(sel, formRow());
+</script>
+</body>
+</html>
